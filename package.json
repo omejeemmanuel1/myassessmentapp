@@ -18,6 +18,9 @@
   "keywords": [],
   "author": "Resilience17",
   "license": "ISC",
+  "engines": {
+    "node": ">=20.0.0 <21.0.0"
+  },
   "dependencies": {
     "@app-core/errors": "file:core/errors",
     "@app-core/handlebars": "file:core/handlebars",
