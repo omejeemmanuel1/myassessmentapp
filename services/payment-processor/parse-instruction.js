@@ -67,17 +67,17 @@ async function parseInstruction(serviceData, options = {}) {
     const debitAcc = accounts.find(acc => acc.id === debitAccount);
     const creditAcc = accounts.find(acc => acc.id === creditAccount);
 
-    if (!debitAcc || !creditAcc) {
+    if (!debitAcc || (creditAccount && !creditAcc)) {
       throwAppError(PaymentMessages.ACCOUNT_NOT_FOUND, PAYMENT_ERROR_CODES.ACCOUNT_NOT_FOUND);
     }
 
-    // Validate same account
-    if (debitAcc.id === creditAcc.id) {
+    // Validate same account only if both debit and credit accounts are present
+    if (debitAcc && creditAcc && debitAcc.id === creditAcc.id) {
       throwAppError(PaymentMessages.SAME_ACCOUNT_ERROR, PAYMENT_ERROR_CODES.SAME_ACCOUNT_ERROR);
     }
 
     // Validate currency mismatch
-    if (debitAcc.currency.toUpperCase() !== currency.toUpperCase() || creditAcc.currency.toUpperCase() !== currency.toUpperCase()) {
+    if (debitAcc.currency.toUpperCase() !== currency.toUpperCase() || (creditAcc && creditAcc.currency.toUpperCase() !== currency.toUpperCase())) {
       throwAppError(PaymentMessages.CURRENCY_MISMATCH, PAYMENT_ERROR_CODES.CURRENCY_MISMATCH);
     }
 
@@ -112,7 +112,7 @@ async function parseInstruction(serviceData, options = {}) {
         if (acc.id === debitAccount) {
           return { ...acc, balance_before: acc.balance, balance: acc.balance - amount };
         }
-        if (acc.id === creditAccount) {
+        if (creditAccount && acc.id === creditAccount) {
           return { ...acc, balance_before: acc.balance, balance: acc.balance + amount };
         }
         return { ...acc, balance_before: acc.balance };
@@ -167,27 +167,40 @@ function parseInstructionString(instruction) {
 
   if (tokens[0].toLowerCase() === 'debit') {
     type = 'DEBIT';
-    if (tokens.length < 11) return null; 
+    // Support both short (5 tokens: DEBIT [amt] [curr] FROM [acc]) and long (11+ tokens) formats
+    if (tokens.length < 5) return null; 
 
-    if (tokens[1].includes('.')) {
-      throwAppError(PaymentMessages.INVALID_AMOUNT, PAYMENT_ERROR_CODES.INVALID_AMOUNT);
-    }
     if (tokens[1].includes('.')) {
       throwAppError(PaymentMessages.INVALID_AMOUNT, PAYMENT_ERROR_CODES.INVALID_AMOUNT);
     }
     amount = parseInt(tokens[1], 10);
     currency = tokens[2];
 
-    if (tokens[3].toLowerCase() !== 'from' || tokens[4].toLowerCase() !== 'account') return null;
-    debitAccount = tokens[5];
-
-    if (tokens[6].toLowerCase() !== 'for' || tokens[7].toLowerCase() !== 'credit' || tokens[8].toLowerCase() !== 'to' || tokens[9].toLowerCase() !== 'account') return null;
-    creditAccount = tokens[10];
-
-    if (tokens.length > 11 && tokens[11].toLowerCase() === 'on') {
-      executeBy = tokens[12];
+    // Handle short format (no credit account)
+    if (tokens.length === 5 && tokens[3].toLowerCase() === 'from') {
+      debitAccount = tokens[4];
+      creditAccount = null;
+      if (tokens.length > 5 && tokens[5].toLowerCase() === 'on') {
+        executeBy = tokens[6];
+      }
+      return { type, amount, currency, debitAccount, creditAccount, executeBy };
     }
-    return { type, amount, currency, debitAccount, creditAccount, executeBy };
+
+    // Handle long format (with credit account and ACCOUNT keywords)
+    if (tokens.length >= 11) {
+      if (tokens[3].toLowerCase() !== 'from' || tokens[4].toLowerCase() !== 'account') return null;
+      debitAccount = tokens[5];
+
+      if (tokens[6].toLowerCase() !== 'for' || tokens[7].toLowerCase() !== 'credit' || tokens[8].toLowerCase() !== 'to' || tokens[9].toLowerCase() !== 'account') return null;
+      creditAccount = tokens[10];
+
+      if (tokens.length > 11 && tokens[11].toLowerCase() === 'on') {
+        executeBy = tokens[12];
+      }
+      return { type, amount, currency, debitAccount, creditAccount, executeBy };
+    }
+
+    return null;
   }
 
   // CREDIT format: CREDIT [amount] [currency] TO ACCOUNT [account_id] FOR DEBIT FROM ACCOUNT [account_id] [ON [date]]
